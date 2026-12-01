@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crewboard - lead a team of AI agents from idea to launch</title>
+<meta name="description" content="Turn a product idea into briefs for four AI agents (plan, design, build, market), review each handoff against acceptance checks, and open the launch gate only when every stage is approved.">
+<style>
+  :root { --bg:#0e1116; --panel:#161b22; --line:#262d38; --text:#e8ecf3; --muted:#98a2b3; --acc:#4c7dff; --hi:#ff6b6b; --med:#f5a524; --ok:#3ddc97; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif; line-height:1.5; }
+  .wrap { max-width:1180px; margin:0 auto; padding:28px 20px 60px; }
+  h1 { font-size:28px; margin:0 0 6px; letter-spacing:-0.01em; }
+  .sub { color:var(--muted); margin:0 0 22px; max-width:780px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:18px; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.07em; color:var(--muted); margin:0 0 10px; font-weight:500; }
+  .form { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:10px; }
+  label { display:block; font-size:12px; color:var(--muted); margin-bottom:4px; text-transform:uppercase; letter-spacing:.06em; }
+  input, select { width:100%; background:#0b0e13; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:9px 10px; font:inherit; font-size:14px; }
+  button { background:var(--acc); color:#fff; border:0; border-radius:8px; padding:9px 14px; font:inherit; font-size:14px; cursor:pointer; }
+  button.ghost { background:transparent; border:1px solid var(--line); color:var(--text); }
+  button.sm { padding:5px 10px; font-size:12.5px; }
+  .err { color:#ff8a8a; font-size:13px; margin-top:8px; min-height:18px; }
+  .gate { border:1px solid var(--line); border-left:4px solid var(--hi); border-radius:8px; padding:12px 14px; margin-bottom:18px; }
+  .gate.open { border-left-color:var(--ok); }
+  .gate b { font-size:15px; }
+  .gate ul { margin:6px 0 0; padding-left:18px; color:var(--muted); font-size:13.5px; }
+  .board { display:grid; grid-template-columns:repeat(auto-fit,minmax(255px,1fr)); gap:14px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .card.blocked { opacity:.55; }
+  .card h3 { margin:0; font-size:16px; font-weight:600; }
+  .agent { color:var(--muted); font-size:12.5px; margin-bottom:8px; }
+  .badge { float:right; font-size:11px; text-transform:uppercase; letter-spacing:.06em; border:1px solid var(--line); border-radius:999px; padding:1px 8px; }
+  .badge.approved { color:var(--ok); border-color:var(--ok); }
+  .badge.rejected { color:var(--hi); border-color:var(--hi); }
+  .badge.review { color:var(--med); border-color:var(--med); }
+  ul.del { margin:6px 0 10px; padding-left:18px; font-size:13.5px; }
+  .chk { border-top:1px solid var(--line); padding:8px 0; font-size:13.5px; }
+  .chk .row { display:flex; gap:6px; margin-top:6px; }
+  .chk input[type=text] { margin-top:6px; font-size:13px; padding:6px 8px; }
+  .st { border:1px solid var(--line); background:transparent; color:var(--text); border-radius:6px; padding:3px 9px; font-size:12px; cursor:pointer; }
+  .st.on.pass { background:#3ddc9733; border-color:var(--ok); }
+  .st.on.fail { background:#ff6b6b33; border-color:var(--hi); }
+  .st.on.pending { background:#98a2b333; }
+  .st:disabled { opacity:.4; cursor:not-allowed; }
+  pre { background:#0b0e13; border:1px solid var(--line); border-radius:8px; padding:10px; font:12px/1.5 ui-monospace,Menlo,Consolas,monospace; white-space:pre-wrap; max-height:220px; overflow:auto; margin:8px 0 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Crewboard</h1>
+  <p class="sub">Leading a team of AI agents is a different job from doing the work yourself: you brief them, check what comes back, and own the result. Crewboard turns a product idea into briefs for four agents (planning, design, build, marketing), makes you review each handoff against acceptance checks, and keeps the launch gate shut until every stage is approved.</p>
+
+  <div class="panel">
+    <h2>The idea</h2>
+    <div class="form">
+      <div><label for="cb-name">Product</label><input id="cb-name" value="Study buddy for exam week"></div>
+      <div><label for="cb-aud">Audience</label><input id="cb-aud" value="Students aged 13 to 17"></div>
+      <div><label for="cb-goal">Goal</label><input id="cb-goal" value="5,000 sign-ups in the first month"></div>
+      <div><label for="cb-plat">Platform</label>
+        <select id="cb-plat"><option value="web app">Web app</option><option value="mobile app">Mobile app</option><option value="game">Game</option><option value="AI assistant">AI assistant</option></select></div>
+      <div style="align-self:end"><button id="cb-build">Build the plan</button></div>
+    </div>
+    <div class="err" id="cb-err"></div>
+  </div>
+
+  <div id="cb-gate"></div>
+  <div class="board" id="cb-board"></div>
+</div>
+<script>
+// CORE START
+var DISCIPLINES = [
+  { id: 'plan', name: 'Planning', agent: 'Planner agent' },
+  { id: 'design', name: 'Design', agent: 'Designer agent' },
+  { id: 'build', name: 'Build', agent: 'Developer agent' },
+  { id: 'market', name: 'Marketing', agent: 'Marketer agent' }
+];
+
+function validateIdea(i) {
+  if (!i || !String(i.name || '').trim()) return 'Name the product.';
+  if (!String(i.audience || '').trim()) return 'Say who it is for.';
+  if (!String(i.goal || '').trim()) return 'State the goal.';
+  return '';
+}
+
+function templates(i) {
+  return {
+    plan: {
+      deliverables: ['One page problem statement for ' + i.audience, 'Feature list cut to the smallest version of the ' + i.platform, 'Success measure tied to: ' + i.goal],
+      checks: ['The problem is stated from the user\'s side, not the builder\'s', 'Every feature maps to the goal', 'Scope fits the first release']
+    },
+    design: {
+      deliverables: ['Screens or flows for the core journey', 'Visual direction that suits ' + i.audience, 'Copy for every state: empty, loading, error'],
+      checks: ['A first-time user reaches value in under a minute', 'Text is readable and accessible', 'Nothing in the design is missing from the plan']
+    },
+    build: {
+      deliverables: ['Working ' + i.platform + ' with the core journey', 'Tests for the main flows', 'A deployed link and a short run guide'],
+      checks: ['The core journey works end to end on a clean device', 'Tests pass and cover the main flows', 'No secrets or personal data in the code']
+    },
+    market: {
+      deliverables: ['Launch message and three post drafts for ' + i.audience, 'Landing page copy', 'A tracking plan for: ' + i.goal],
+      checks: ['Every claim is true of the shipped product', 'The call to action is clear and links to the live product', 'The goal can actually be measured']
+    }
+  };
+}
+
+function buildPlan(idea) {
+  var t = templates(idea);
+  return {
+    idea: idea,
+    stages: DISCIPLINES.map(function (d) {
+      return {
+        id: d.id, name: d.name, agent: d.agent,
+        deliverables: t[d.id].deliverables,
+        checks: t[d.id].checks.map(function (c) { return { text: c, state: 'pending', reason: '' }; })
+      };
+    })
+  };
+}
+
+function stageIndex(plan, id) {
+  for (var i = 0; i < plan.stages.length; i++) if (plan.stages[i].id === id) return i;
+  return -1;
+}
+
+function stageStatus(plan, id) {
+  var i = stageIndex(plan, id);
+  if (i < 0) return 'unknown';
+  if (i > 0 && stageStatus(plan, plan.stages[i - 1].id) !== 'approved') return 'blocked';
+  var cs = plan.stages[i].checks;
+  if (cs.some(function (c) { return c.state === 'fail'; })) return 'rejected';
+  if (cs.every(function (c) { return c.state === 'pass'; })) return 'approved';
+  if (cs.some(function (c) { return c.state === 'pass'; })) return 'in review';
+  return 'ready';
+}
+
+function setCheck(plan, id, n, state, reason) {
+  var i = stageIndex(plan, id);
+  if (i < 0) return { error: 'Unknown stage.' };
+  if (stageStatus(plan, id) === 'blocked') return { error: 'Approve ' + plan.stages[i - 1].name + ' before reviewing ' + plan.stages[i].name + '.' };
+  if (['pass', 'fail', 'pending'].indexOf(state) < 0) return { error: 'Unknown state.' };
+  if (!plan.stages[i].checks[n]) return { error: 'Unknown check.' };
+  if (state === 'fail' && !String(reason || '').trim()) return { error: 'Say why it failed so the agent can fix it.' };
+  var copy = JSON.parse(JSON.stringify(plan));
+  copy.stages[i].checks[n].state = state;
+  copy.stages[i].checks[n].reason = state === 'fail' ? String(reason).trim() : '';
+  return { plan: copy };
+}
+
+function readiness(plan) {
+  var total = 0, pass = 0, approved = 0;
+  plan.stages.forEach(function (s) {
+    s.checks.forEach(function (c) { total++; if (c.state === 'pass') pass++; });
+    if (stageStatus(plan, s.id) === 'approved') approved++;
+  });
+  return { approved: approved, stages: plan.stages.length, checksPassed: pass, checks: total, percent: Math.round(pass / total * 100) };
+}
+
+function launchGate(plan) {
+  var blockers = [];
+  plan.stages.forEach(function (s) {
+    var st = stageStatus(plan, s.id);
+    if (st !== 'approved') blockers.push(s.name + ' is ' + st + '.');
+  });
+  return { open: blockers.length === 0, blockers: blockers };
+}
+
+function briefFor(plan, id) {
+  var i = stageIndex(plan, id);
+  if (i < 0) return '';
+  var s = plan.stages[i], idea = plan.idea;
+  var lines = ['You are the ' + s.agent + ' for "' + idea.name + '" (' + idea.platform + ' for ' + idea.audience + ').', 'Goal: ' + idea.goal + '.', '', 'Deliver:'];
+  s.deliverables.forEach(function (d) { lines.push('- ' + d); });
+  lines.push('', 'Your work will be accepted only if:');
+  s.checks.forEach(function (c) { lines.push('- ' + c.text); });
+  if (i > 0) lines.push('', 'Build on the approved output of the ' + plan.stages[i - 1].agent + '.');
+  var fails = s.checks.filter(function (c) { return c.state === 'fail'; });
+  if (fails.length) {
+    lines.push('', 'Rework needed. The reviewer rejected:');
+    fails.forEach(function (c) { lines.push('- ' + c.text + ' (reason: ' + c.reason + ')'); });
+  }
+  return lines.join('\n');
+}
+// CORE END
+
+function el(id) { return document.getElementById(id); }
+var plan = null;
+
+function readIdea() {
+  return { name: el('cb-name').value.trim(), audience: el('cb-aud').value.trim(), goal: el('cb-goal').value.trim(), platform: el('cb-plat').value };
+}
+
+function onCheck(stageId, n, state, reasonInput) {
+  var r = setCheck(plan, stageId, n, state, reasonInput ? reasonInput.value : '');
+  if (r.error) { el('cb-err').textContent = r.error; if (reasonInput) reasonInput.focus(); return; }
+  el('cb-err').textContent = '';
+  plan = r.plan;
+  render();
+}
+
+function render() {
+  var gate = el('cb-gate'), board = el('cb-board');
+  gate.innerHTML = ''; board.innerHTML = '';
+  if (!plan) return;
+  var g = launchGate(plan), rd = readiness(plan);
+  var gd = document.createElement('div'); gd.className = 'gate' + (g.open ? ' open' : '');
+  var gb = document.createElement('b'); gb.textContent = g.open ? 'Launch gate open. You have approved every stage and own the result.' : 'Launch gate closed (' + rd.approved + ' of ' + rd.stages + ' stages approved, ' + rd.percent + '% of checks passed)';
+  gd.appendChild(gb);
+  if (!g.open) { var ul = document.createElement('ul'); g.blockers.forEach(function (b) { var li = document.createElement('li'); li.textContent = b; ul.appendChild(li); }); gd.appendChild(ul); }
+  gate.appendChild(gd);
+
+  plan.stages.forEach(function (s) {
+    var st = stageStatus(plan, s.id);
+    var card = document.createElement('div'); card.className = 'card' + (st === 'blocked' ? ' blocked' : '');
+    var badge = document.createElement('span');
+    badge.className = 'badge ' + (st === 'approved' ? 'approved' : st === 'rejected' ? 'rejected' : st === 'in review' ? 'review' : '');
+    badge.textContent = st;
+    var h = document.createElement('h3'); h.textContent = s.name; h.appendChild(badge);
+    var ag = document.createElement('div'); ag.className = 'agent'; ag.textContent = s.agent;
+    card.appendChild(h); card.appendChild(ag);
+    var ul = document.createElement('ul'); ul.className = 'del';
+    s.deliverables.forEach(function (d) { var li = document.createElement('li'); li.textContent = d; ul.appendChild(li); });
+    card.appendChild(ul);
+    s.checks.forEach(function (c, n) {
+      var box = document.createElement('div'); box.className = 'chk';
+      var t = document.createElement('div'); t.textContent = c.text; box.appendChild(t);
+      var reason = document.createElement('input'); reason.type = 'text'; reason.placeholder = 'Why does it fail?'; reason.value = c.reason;
+      var row = document.createElement('div'); row.className = 'row';
+      ['pass', 'fail', 'pending'].forEach(function (state) {
+        var b = document.createElement('button'); b.className = 'st ' + state + (c.state === state ? ' on' : ''); b.textContent = state === 'pending' ? 'reset' : state;
+        b.disabled = st === 'blocked';
+        b.addEventListener('click', function () { onCheck(s.id, n, state, reason); });
+        row.appendChild(b);
+      });
+      box.appendChild(row);
+      if (c.state === 'fail' || st !== 'blocked') box.appendChild(reason);
+      card.appendChild(box);
+    });
+    var bb = document.createElement('button'); bb.className = 'ghost sm'; bb.textContent = 'Show agent brief';
+    var pre = document.createElement('pre'); pre.hidden = true; pre.textContent = briefFor(plan, s.id);
+    bb.addEventListener('click', function () { pre.hidden = !pre.hidden; });
+    card.appendChild(bb); card.appendChild(pre);
+    board.appendChild(card);
+  });
+}
+
+(function init() {
+  el('cb-build').addEventListener('click', function () {
+    var i = readIdea(), e = validateIdea(i);
+    el('cb-err').textContent = e;
+    if (e) return;
+    plan = buildPlan(i);
+    render();
+  });
+  plan = buildPlan(readIdea());
+  render();
+})();
+</script>
+</body>
+</html>
